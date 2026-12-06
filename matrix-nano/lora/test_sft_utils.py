@@ -1,18 +1,18 @@
-from sft_utils import clean_messages, encode_assistant_only
+from lora.sft_utils import clean_messages, encode_assistant_only
 
 
 class FakeTokenizer:
-    """Tiny deterministic chat-template stub for unit-testing mask ranges."""
+    """Small deterministic chat-template stub for testing assistant-only loss."""
 
     def apply_chat_template(self, messages, tokenize=True, add_generation_prompt=False):
         ids = [1]
         for message in messages:
             role_id = {"system": 10, "user": 20, "assistant": 30}[message["role"]]
-            ids.extend([role_id])
-            ids.extend([100 + ord(char) for char in message["content"]])
+            ids.append(role_id)
+            ids.extend(100 + ord(char) for char in message["content"])
             ids.append(2)
         if add_generation_prompt:
-            ids.extend([30])
+            ids.append(30)
         return ids
 
 
@@ -26,7 +26,7 @@ def test_clean_messages_requires_user_and_assistant():
     assert [item["role"] for item in result] == ["user", "assistant"]
 
 
-def test_encoder_masks_user_and_trains_assistant():
+def test_encoder_trains_only_assistant_tokens():
     tokenizer = FakeTokenizer()
     messages = [
         {"role": "user", "content": "Question"},
@@ -34,12 +34,10 @@ def test_encoder_masks_user_and_trains_assistant():
     ]
     encoded = encode_assistant_only(messages, tokenizer, max_length=100)
     assert encoded is not None
-    labels = encoded["labels"]
-    assert any(value == -100 for value in labels)
-    assert any(value != -100 for value in labels)
-    # The user text must not be included in the supervised target.
-    user_token = 100 + ord("Q")
-    assert user_token not in [value for value in labels if value != -100]
+    supervised = [value for value in encoded["labels"] if value != -100]
+    assert supervised
+    assert 100 + ord("Q") not in supervised
+    assert 100 + ord("A") in supervised
 
 
 def test_encoder_respects_truncation():
