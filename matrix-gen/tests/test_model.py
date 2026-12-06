@@ -15,7 +15,7 @@ def test_dataset_and_prompt_tensor():
 def test_tiny_model_parameter_budget_and_output_shape():
     model = TinyCoordinateGenerator(vocab_size=len(VOCAB))
     parameters = count_parameters(model)
-    assert parameters < 100_000
+    assert parameters == 8_995
     assert parameters < 20_000
     images = torch.randn(2, 3, IMAGE_SIZE, IMAGE_SIZE)
     coordinates = torch.rand(73, 2) * 2 - 1
