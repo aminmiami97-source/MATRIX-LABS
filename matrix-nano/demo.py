@@ -21,7 +21,7 @@ def _message_text(content: Any) -> str:
                     parts.append(block["text"])
             elif isinstance(block, str):
                 parts.append(block)
-        return "\\n".join(parts)
+        return "\n".join(parts)
     return ""
 
 
@@ -47,7 +47,7 @@ def main():
         return answer or "I couldn't form a response. Try a shorter prompt."
 
     with gr.Blocks(title="MATRIX NANO") as ui:
-        gr.Markdown("# MATRIX NANO\\nSmall language model · trained from random initialization")
+        gr.Markdown("# MATRIX NANO\nSmall language model · trained from random initialization")
         gr.Markdown(
             f"Parameters: **{sum(p.numel() for p in bot.model.parameters()):,}** · "
             f"Context: **{bot.model.config.block_size} tokens** · "
