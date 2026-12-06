@@ -48,7 +48,7 @@ def main():
     image.save(args.output)
     print(f"Saved {args.output.resolve()} using one model forward pass.")
     print(f"Checkpoint training step: {checkpoint.get('step', 'unknown')}")
-    print(f"Trainable parameters: {checkpoint.get('parameter_count', 'unknown'):,}")
+    print(f"Trainable parameters: {checkpoint.get('parameter_count', 'unknown')}")
 
 
 if __name__ == "__main__":
