@@ -20,7 +20,7 @@ SYSTEM_PROMPT = (
 SEED_PATH = Path(__file__).with_name("roblox_luau_seed.jsonl")
 
 
-def _text(value: Any) -> str:
+def text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
@@ -38,9 +38,9 @@ def normalize_general(row: dict) -> dict | None:
 
 
 def normalize_code(row: dict) -> dict | None:
-    instruction = _text(row.get("instruction"))
-    output = _text(row.get("output"))
-    extra = _text(row.get("input"))
+    instruction = text(row.get("instruction"))
+    output = text(row.get("output"))
+    extra = text(row.get("input"))
     if not instruction or not output:
         return None
     if len(instruction) > 4000 or len(output) > 7000 or len(extra) > 2000:
@@ -48,13 +48,12 @@ def normalize_code(row: dict) -> dict | None:
     source = str(row.get("source", "")).lower()
     if "shell" in source or "command line" in source:
         return None
-    full_instruction = instruction
     if extra:
-        full_instruction += "\n\nAdditional context:\n" + extra
+        instruction += "\n\nAdditional context:\n" + extra
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": full_instruction},
+            {"role": "user", "content": instruction},
             {"role": "assistant", "content": output},
         ],
         "source": "coding",
@@ -80,32 +79,15 @@ def load_luau_examples() -> list[dict]:
     return examples
 
 
-def write_jsonl(path: Path, rows: list[dict]):
-    with path.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Prepare a balanced MATRIX NANO general-chat + coding dataset."
-    )
-    parser.add_argument("--general-limit", type=int, default=8000)
-    parser.add_argument("--code-limit", type=int, default=3000)
-    parser.add_argument("--output", type=Path, default=Path("data-lora"))
-    parser.add_argument("--seed", type=int, default=42)
-    return parser.parse_args()
-
-
 def stream_subset(dataset_id: str, limit: int, normalizer, label: str) -> list[dict]:
     dataset = load_dataset(dataset_id, split="train", streaming=True)
     selected = []
     examined = 0
     for row in dataset:
         examined += 1
-        normalized = normalizer(row)
-        if normalized is not None:
-            selected.append(normalized)
+        item = normalizer(row)
+        if item is not None:
+            selected.append(item)
         if len(selected) >= limit:
             break
         if examined % 1000 == 0:
@@ -114,32 +96,37 @@ def stream_subset(dataset_id: str, limit: int, normalizer, label: str) -> list[d
     return selected
 
 
+def write_jsonl(path: Path, rows: list[dict]):
+    with path.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def main():
-    args = parse_args()
+    parser = argparse.ArgumentParser(description="Prepare balanced MATRIX NANO chat and coding data.")
+    parser.add_argument("--general-limit", type=int, default=8000)
+    parser.add_argument("--code-limit", type=int, default=3000)
+    parser.add_argument("--output", type=Path, default=Path("data-lora"))
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
     if args.general_limit < 100 or args.code_limit < 100:
         raise ValueError("Use at least 100 general and 100 coding examples.")
-    random.seed(args.seed)
 
-    print("Streaming general conversations...")
+    random.seed(args.seed)
     general = stream_subset(GENERAL_DATASET, args.general_limit, normalize_general, "general")
-    print("Streaming programming instructions...")
     coding = stream_subset(CODE_DATASET, args.code_limit, normalize_code, "coding")
     luau = load_luau_examples()
-
     if len(general) < 100 or len(coding) < 100:
-        raise RuntimeError(
-            "Too few examples were read. Check Hugging Face dataset IDs, access and schemas."
-        )
+        raise RuntimeError("Too few usable rows. Check Hugging Face dataset access and schemas.")
 
     rows = general + coding + luau
     random.shuffle(rows)
-    validation_count = max(1, int(len(rows) * 0.05))
-    validation = rows[:validation_count]
-    training = rows[validation_count:]
-
+    valid_count = max(1, int(len(rows) * 0.05))
+    validation, training = rows[:valid_count], rows[valid_count:]
     args.output.mkdir(parents=True, exist_ok=True)
     write_jsonl(args.output / "train.jsonl", training)
     write_jsonl(args.output / "valid.jsonl", validation)
+
     info = {
         "general_dataset": GENERAL_DATASET,
         "coding_dataset": CODE_DATASET,

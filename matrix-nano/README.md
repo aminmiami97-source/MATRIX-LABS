@@ -8,9 +8,9 @@ MATRIX NANO 0.2 starts from the Apache-2.0-labelled `HuggingFaceTB/SmolLM2-360M-
 
 - Base model: approximately 360M parameters, already instruction-tuned.
 - Adapter: LoRA rank 8 on attention query/value projections, approximately 819K trainable adapter parameters with the published architecture.
-- Data mix: up to 8,000 general chat conversations, 3,000 programming instructions and a small curated Roblox Luau set.
+- Data mix: up to 8,000 general chat conversations, 3,000 programming instructions and a curated Roblox Luau set.
 - General chat dataset: `HuggingFaceTB/smol-smoltalk`, whose dataset card declares Apache-2.0 and describes it as a subset adapted for models under 1B.
-- Coding dataset: `ethanker/agentic_coding_dataset`, whose card declares MIT.
+- Coding dataset: `ethanker/agentic_coding_dataset`, whose dataset card declares MIT.
 - Interfaces: CLI and browser chat with a visible Send button.
 
 **Important:** LoRA reduces the amount of newly trained weights. It does not reduce the 360M base model's size. The adapter is small, but inference still loads the base model.
