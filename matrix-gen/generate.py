@@ -6,19 +6,16 @@ from pathlib import Path
 import torch
 from PIL import Image
 
-from matrix_gen.data import encode_prompt, supported_prompt_guide
-from matrix_gen.diffusion import GaussianDiffusion
-from matrix_gen.model import TinyTextUNet
+from matrix_gen.data import IMAGE_SIZE, VOCAB, encode_prompt, supported_prompt_guide
+from matrix_gen.model import TinyCoordinateGenerator
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate a simple image with a trained MATRIX GEN checkpoint.")
-    parser.add_argument("prompt", nargs="?", help="A simple icon prompt")
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/matrix-gen-0.1/latest.pt"))
+    parser = argparse.ArgumentParser(description="Generate a simple icon with tiny MATRIX GEN.")
+    parser.add_argument("prompt", nargs="?", help="A short prompt describing one flat icon")
+    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/matrix-gen-tiny-0.2/latest.pt"))
     parser.add_argument("--output", type=Path, default=Path("matrix-gen-output.png"))
-    parser.add_argument("--steps", type=int, default=80)
-    parser.add_argument("--guidance", type=float, default=3.0)
-    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--scale", type=int, default=8, help="Nearest-neighbor display scale")
     parser.add_argument("--guide", action="store_true")
     args = parser.parse_args()
     if args.guide:
@@ -28,26 +25,30 @@ def main():
         parser.error("Please provide a prompt or use --guide.")
     if not args.checkpoint.exists():
         raise FileNotFoundError(
-            f"Checkpoint not found: {args.checkpoint}. Run train.py or the Colab notebook first."
+            f"Trained checkpoint not found: {args.checkpoint}. Run the new tiny-model training notebook first."
         )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = TinyTextUNet(**checkpoint.get("model_config", {})).to(device)
+    model = TinyCoordinateGenerator(**checkpoint.get("model_config", {})).to(device)
     model.load_state_dict(checkpoint["model"])
     model.eval()
-    diffusion = GaussianDiffusion(
-        timesteps=checkpoint.get("training_config", {}).get("diffusion_timesteps", 300),
-        device=device,
-    )
-    result = diffusion.sample(
-        model, args.prompt, steps=args.steps, guidance=args.guidance, seed=args.seed
-    )
-    pixels = ((result[0].cpu().clamp(-1, 1) + 1) * 127.5).byte().permute(1, 2, 0).numpy()
+
+    axis = torch.linspace(-1.0, 1.0, IMAGE_SIZE, device=device)
+    yy, xx = torch.meshgrid(axis, axis, indexing="ij")
+    coordinates = torch.stack((xx, yy), dim=-1).reshape(-1, 2)
+    tokens = encode_prompt(args.prompt).to(device).unsqueeze(0)
+    with torch.no_grad():
+        pixels = model(tokens, coordinates)[0]
+    array = ((pixels.clamp(-1, 1) + 1) * 127.5).byte().reshape(IMAGE_SIZE, IMAGE_SIZE, 3).cpu().numpy()
+    image = Image.fromarray(array)
+    if args.scale > 1:
+        image = image.resize((IMAGE_SIZE * args.scale, IMAGE_SIZE * args.scale), Image.Resampling.NEAREST)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(pixels).resize((256, 256), Image.Resampling.NEAREST).save(args.output)
-    print(f"Saved: {args.output.resolve()}")
-    print("Generated with MATRIX GEN experimental checkpoint.")
+    image.save(args.output)
+    print(f"Saved {args.output.resolve()} using one model forward pass.")
+    print(f"Checkpoint training step: {checkpoint.get('step', 'unknown')}")
+    print(f"Trainable parameters: {checkpoint.get('parameter_count', 'unknown'):,}")
 
 
 if __name__ == "__main__":
