@@ -1,3 +1,3 @@
-"""MATRIX GEN: a compact text-conditioned image diffusion research model."""
+"""MATRIX GEN: a tiny prompt-conditioned image generator."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
