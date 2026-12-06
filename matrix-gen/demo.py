@@ -7,67 +7,63 @@ import gradio as gr
 import torch
 from PIL import Image
 
-from matrix_gen.data import supported_prompt_guide
-from matrix_gen.diffusion import GaussianDiffusion
-from matrix_gen.model import TinyTextUNet
+from matrix_gen.data import IMAGE_SIZE, encode_prompt, supported_prompt_guide
+from matrix_gen.model import TinyCoordinateGenerator
 
 
 class MatrixGenDemo:
     def __init__(self, checkpoint_path: str):
         path = Path(checkpoint_path)
         if not path.exists():
-            raise FileNotFoundError(f"Missing model checkpoint: {path}. Train the model first.")
+            raise FileNotFoundError(f"Checkpoint missing: {path}. Train MATRIX GEN first.")
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         checkpoint = torch.load(path, map_location=self.device, weights_only=False)
-        self.model = TinyTextUNet(**checkpoint.get("model_config", {})).to(self.device)
+        self.model = TinyCoordinateGenerator(**checkpoint.get("model_config", {})).to(self.device)
         self.model.load_state_dict(checkpoint["model"])
         self.model.eval()
-        self.diffusion = GaussianDiffusion(
-            timesteps=checkpoint.get("training_config", {}).get("diffusion_timesteps", 300),
-            device=self.device,
-        )
         self.step = checkpoint.get("step", "unknown")
+        self.parameters = checkpoint.get("parameter_count", "unknown")
+        axis = torch.linspace(-1.0, 1.0, IMAGE_SIZE, device=self.device)
+        yy, xx = torch.meshgrid(axis, axis, indexing="ij")
+        self.coordinates = torch.stack((xx, yy), dim=-1).reshape(-1, 2)
 
     @torch.no_grad()
-    def generate(self, prompt: str, steps: int, guidance: float, seed: int):
+    def generate(self, prompt: str, scale: int):
         if not prompt.strip():
             raise gr.Error("Enter a prompt first.")
-        image = self.diffusion.sample(
-            self.model, prompt, steps=int(steps), guidance=float(guidance), seed=int(seed)
-        )[0]
-        pixels = ((image.cpu().clamp(-1, 1) + 1) * 127.5).byte().permute(1, 2, 0).numpy()
-        return Image.fromarray(pixels).resize((512, 512), Image.Resampling.NEAREST)
+        tokens = encode_prompt(prompt).to(self.device).unsqueeze(0)
+        pixels = self.model(tokens, self.coordinates)[0]
+        array = ((pixels.clamp(-1, 1) + 1) * 127.5).byte()
+        array = array.reshape(IMAGE_SIZE, IMAGE_SIZE, 3).cpu().numpy()
+        return Image.fromarray(array).resize(
+            (IMAGE_SIZE * int(scale), IMAGE_SIZE * int(scale)), Image.Resampling.NEAREST
+        )
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", default="checkpoints/matrix-gen-0.1/latest.pt")
+    parser.add_argument("--checkpoint", default="checkpoints/matrix-gen-tiny-0.2/latest.pt")
     parser.add_argument("--share", action="store_true", help="Create a temporary public Gradio link.")
     args = parser.parse_args()
     app = MatrixGenDemo(args.checkpoint)
-
-    with gr.Blocks(
-        title="MATRIX GEN",
-        theme=gr.themes.Soft(primary_hue="violet", neutral_hue="slate"),
-    ) as ui:
-        gr.Markdown("# MATRIX GEN\nTiny text-to-image model · 64×64 flat illustrations · trained from scratch")
+    with gr.Blocks(title="MATRIX GEN", theme=gr.themes.Soft(primary_hue="violet", neutral_hue="slate")) as ui:
+        gr.Markdown("# MATRIX GEN\nTiny text-to-image model · about 9K parameters · 32×32 flat illustrations")
         gr.Markdown(
-            f"Checkpoint step: **{app.step}** · Experimental small model; not a photorealistic generator."
+            f"Checkpoint step: **{app.step}** · Parameters: **{app.parameters}** · "
+            "One forward pass per image; this is an experimental icon generator."
         )
         with gr.Row():
-            with gr.Column(scale=1):
+            with gr.Column():
                 prompt = gr.Textbox(
                     label="Prompt", lines=3,
                     value="a medium blue circle at the center on a cream background flat illustration",
                 )
-                steps = gr.Slider(12, 120, value=60, step=4, label="Sampling steps")
-                guidance = gr.Slider(1, 6, value=3, step=0.25, label="Prompt guidance")
-                seed = gr.Number(value=1234, precision=0, label="Seed")
+                scale = gr.Slider(1, 16, value=8, step=1, label="Nearest-neighbor display scale")
                 generate = gr.Button("Generate image", variant="primary")
-            with gr.Column(scale=1):
+            with gr.Column():
                 output = gr.Image(label="Generated image", type="pil", height=512)
         gr.Markdown("### Prompt guide\n" + supported_prompt_guide())
-        generate.click(app.generate, inputs=[prompt, steps, guidance, seed], outputs=output)
+        generate.click(app.generate, inputs=[prompt, scale], outputs=output)
     ui.launch(share=args.share)
 
 
