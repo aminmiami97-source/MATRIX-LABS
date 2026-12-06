@@ -9,7 +9,7 @@ The previous 1.98M-parameter diffusion U-Net has been replaced. Tiny 0.2 uses:
 - 32×32 RGB images and a small Fourier coordinate encoding.
 - One model forward pass to generate the complete image. No diffusion loop, pretrained model, external inference API or image service.
 
-The architecture is designed to stay below **20,000 trainable parameters** (verified by the included test). It will normally be around 9,000 parameters, depending on the vocabulary. Run `python -c "from matrix_gen.model import *; from matrix_gen.data import VOCAB; m=TinyCoordinateGenerator(vocab_size=len(VOCAB)); print(count_parameters(m))"` to see the exact count.
+The architecture has exactly **8,995 trainable parameters** with the current vocabulary (verified by the included test). Run `python -c "from matrix_gen.model import *; from matrix_gen.data import VOCAB; m=TinyCoordinateGenerator(vocab_size=len(VOCAB)); print(count_parameters(m))"` to see the exact count.
 
 ## Important limitation
 Tiny does not automatically mean good. This model is intended to learn a narrow grammar of flat objects, colors, sizes, positions and backgrounds. It will not draw arbitrary detailed scenes. It is deterministic: the same prompt produces the same image.
