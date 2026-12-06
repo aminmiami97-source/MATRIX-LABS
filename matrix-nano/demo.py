@@ -10,7 +10,7 @@ from chat import MatrixNanoChat
 
 
 def _message_text(content: Any) -> str:
-    """Support Gradio 5 string history and Gradio 6 structured content blocks."""
+    """Read plain text from Gradio 5/6 chat history entries."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -31,20 +31,30 @@ def main():
     parser.add_argument("--tokenizer", type=Path, default=Path("checkpoints/matrix-nano-0.1/tokenizer.json"))
     parser.add_argument("--share", action="store_true", help="Create a temporary public Gradio link.")
     args = parser.parse_args()
+
     bot = MatrixNanoChat(args.checkpoint, args.tokenizer)
 
-    def respond(message: str, history: list[dict]):
+    def respond(message: str, history: list[dict] | None):
+        history = list(history or [])
+        if not isinstance(message, str) or not message.strip():
+            return "", history
+
         turns: list[tuple[str, str]] = []
-        for item in history or []:
+        for item in history:
             if not isinstance(item, dict):
                 continue
             role = item.get("role")
             content = _message_text(item.get("content", ""))
             if role in ("user", "assistant") and content.strip():
                 turns.append((role, content))
-        turns.append(("user", message))
+
+        turns.append(("user", message.strip()))
         answer = bot.reply(turns)
-        return answer or "I couldn't form a response. Try a shorter prompt."
+        answer = answer or "I couldn't form a response. Try a shorter prompt."
+
+        history.append({"role": "user", "content": message.strip()})
+        history.append({"role": "assistant", "content": answer})
+        return "", history
 
     with gr.Blocks(title="MATRIX NANO") as ui:
         gr.Markdown("# MATRIX NANO\nSmall language model · trained from random initialization")
@@ -53,11 +63,38 @@ def main():
             f"Context: **{bot.model.config.block_size} tokens** · "
             "Experimental model with limited knowledge and reasoning."
         )
-        gr.ChatInterface(
+
+        chatbot = gr.Chatbot(height=480, label="Conversation")
+        with gr.Row(equal_height=True):
+            message = gr.Textbox(
+                placeholder="Message MATRIX NANO…",
+                lines=2,
+                scale=8,
+                show_label=False,
+                container=True,
+            )
+            send_button = gr.Button("Send", variant="primary", scale=1, min_width=90)
+
+        clear_button = gr.Button("Clear conversation", variant="secondary")
+
+        # Both the visible Send button and Enter key submit the same handler.
+        send_button.click(
             fn=respond,
-            chatbot=gr.Chatbot(height=480),
-            textbox=gr.Textbox(placeholder="Message MATRIX NANO…", lines=2),
+            inputs=[message, chatbot],
+            outputs=[message, chatbot],
         )
+        message.submit(
+            fn=respond,
+            inputs=[message, chatbot],
+            outputs=[message, chatbot],
+        )
+        clear_button.click(
+            fn=lambda: ([], ""),
+            inputs=None,
+            outputs=[chatbot, message],
+            queue=False,
+        )
+
     ui.launch(
         share=args.share,
         theme=gr.themes.Soft(primary_hue="violet", neutral_hue="slate"),
