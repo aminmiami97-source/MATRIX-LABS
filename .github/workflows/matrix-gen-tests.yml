@@ -3,6 +3,7 @@ name: MATRIX GEN tests
 on:
   push:
     branches:
+      - main
       - matrix-gen/0.1.0
     paths:
       - "matrix-gen/**"
