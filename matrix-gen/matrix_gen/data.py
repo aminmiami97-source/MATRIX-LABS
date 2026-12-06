@@ -8,7 +8,8 @@ import torch
 from PIL import Image, ImageDraw
 from torch.utils.data import Dataset
 
-IMAGE_SIZE = 64
+IMAGE_SIZE = 32
+RENDER_SIZE = 64
 PAD, BOS, EOS, UNK = 0, 1, 2, 3
 
 COLORS = {
@@ -57,7 +58,7 @@ def _star_points(cx: int, cy: int, outer: float, inner: float, count: int = 5):
     return points
 
 
-def render_icon(spec: dict, rng: random.Random, size: int = IMAGE_SIZE) -> Image.Image:
+def render_icon(spec: dict, rng: random.Random, size: int = RENDER_SIZE) -> Image.Image:
     bg = BACKGROUNDS[spec["background"]]
     fg = COLORS[spec["color"]]
     image = Image.new("RGB", (size, size), bg)
@@ -117,7 +118,7 @@ def render_icon(spec: dict, rng: random.Random, size: int = IMAGE_SIZE) -> Image
         petal_r = max(4, radius // 2)
         for i in range(6):
             angle = i * np.pi / 3
-            px, py = cx + int(np.cos(angle) * radius * .58), cy + int(np.sin(angle) * radius * .58)
+            px, py = cx + int(np.cos(angle) * radius * 0.58), cy + int(np.sin(angle) * radius * 0.58)
             draw.ellipse((px - petal_r, py - petal_r, px + petal_r, py + petal_r), fill=fg, outline=outline, width=1)
         center_r = max(3, radius // 3)
         draw.ellipse((cx - center_r, cy - center_r, cx + center_r, cy + center_r), fill=(248, 207, 72), outline=outline)
@@ -149,13 +150,14 @@ def make_example(rng: random.Random):
         f"a {spec['size']} {color} {spec['object']} at the {spec['position']} "
         f"on a {background} background flat illustration"
     )
-    return render_icon(spec, rng), caption
+    image = render_icon(spec, rng).resize((IMAGE_SIZE, IMAGE_SIZE), Image.Resampling.BOX)
+    return image, caption
 
 
 class SyntheticShapesDataset(Dataset):
-    """Deterministic procedural caption/image pairs; no external dataset download."""
+    """Deterministic procedural icon/caption pairs; no third-party images."""
 
-    def __init__(self, length: int = 30_000, seed: int = 1234):
+    def __init__(self, length: int = 20_000, seed: int = 1234):
         self.length = int(length)
         self.seed = int(seed)
 
@@ -172,7 +174,7 @@ class SyntheticShapesDataset(Dataset):
 
 def supported_prompt_guide() -> str:
     return (
-        "Use: a [small|medium|large] [color] [object] at the [center|upper|lower|left|right] "
+        "Try: a [small|medium|large] [color] [object] at the [center|upper|lower|left|right] "
         "on a [background] background flat illustration. Objects: " + ", ".join(OBJECTS)
         + ". Colors: " + ", ".join(COLORS) + ". Backgrounds: " + ", ".join(BACKGROUNDS) + "."
     )
